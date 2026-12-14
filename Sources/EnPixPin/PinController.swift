@@ -1423,8 +1423,9 @@ final class PinWindowController: NSObject, NSWindowDelegate {
         }
         let layerMenu = NSMenu()
         for (title, mode) in [("Checkerboard", TransparentLayerMode.checkerboard), ("Accept Mouse", TransparentLayerMode.acceptMouse), ("Ignore Mouse", TransparentLayerMode.ignoreMouse)] as [(String, TransparentLayerMode)] {
-            let item = NSMenuItem(title: mode == transparentLayerMode ? "\(L(title)) ✓" : L(title), action: #selector(menuSetLayerMode(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: L(title), action: #selector(menuSetLayerMode(_:)), keyEquivalent: "")
             item.target = self
+            item.state = mode == transparentLayerMode ? .on : .off
             item.representedObject = mode.rawValue
             layerMenu.addItem(item)
         }

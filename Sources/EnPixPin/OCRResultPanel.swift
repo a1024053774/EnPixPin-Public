@@ -1,4 +1,5 @@
 import AppKit
+import EnPixPinUI
 import CryptoKit
 import Vision
 import Translation
@@ -89,6 +90,7 @@ final class OCRResultPanelController: NSObject {
     private var panel: NSPanel?
     private var textView: NSTextView?
     private var translationView: NSTextView?
+    private weak var placeholder: NSTextField?
     private var languagePopup: NSPopUpButton?
     private var packGuideView: NSView?
     private weak var copyTranslationButton: NSButton?
@@ -134,129 +136,172 @@ final class OCRResultPanelController: NSObject {
     }
 
     private func buildPanel() {
-        let frame = CGRect(x: 0, y: 0, width: 800, height: 420)
-        let panel = NSPanel(contentRect: frame, styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
+        let frame = CGRect(x: 0, y: 0, width: 832, height: 460)
+        let panel = NSPanel(contentRect: frame, styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
-        panel.contentMinSize = frame.size
+        panel.contentMinSize = .init(width: 796, height: 410)
         panel.isFloatingPanel = true
         panel.level = .floating
-        // the recognized text exactly when the user followed the missing-pack guidance
-        // into System Settings. The panel must survive focus loss.
+        // Keep the source visible while the user visits language settings.
         panel.hidesOnDeactivate = false
-        panel.titleVisibility = .visible
         panel.isMovableByWindowBackground = true
-
-        let content = NSView(frame: CGRect(origin: .zero, size: frame.size))
+        panel.titlebarAppearsTransparent = true
+        panel.titleVisibility = .hidden
+        let content = NSVisualEffectView(frame: frame)
+        content.material = .underWindowBackground
+        content.state = .active
         content.autoresizingMask = [.width, .height]
+        func place(_ view: NSView) {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
 
-        let halfWidth = (frame.width - 36) / 2
-        let original = NSTextField(labelWithString: L("Recognized text"))
-        original.font = .systemFont(ofSize: 14, weight: .semibold)
-        original.frame = CGRect(x: 14, y: frame.height - 34, width: 250, height: 22)
-        original.autoresizingMask = [.minYMargin]
-        content.addSubview(original)
-        let scroll = NSScrollView(frame: CGRect(x: 12, y: 52, width: halfWidth, height: frame.height - 98))
-        scroll.autoresizingMask = [.height]
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
-        let textView = NSTextView(frame: scroll.bounds)
-        textView.isEditable = true
-        textView.isRichText = false
-        textView.font = NSFont.systemFont(ofSize: 13)
-        textView.autoresizingMask = [.width]
-        textView.isVerticallyResizable = true
-        textView.textContainerInset = NSSize(width: 6, height: 6)
-        scroll.documentView = textView
-        content.addSubview(scroll)
-
-        let tScroll = NSScrollView(frame: CGRect(x: 24 + halfWidth, y: 52, width: halfWidth, height: frame.height - 98))
-        tScroll.autoresizingMask = [.width, .height]
-        tScroll.hasVerticalScroller = true
-        tScroll.borderType = .bezelBorder
-        let tView = NSTextView(frame: tScroll.bounds)
-        tView.isEditable = true
-        tView.isRichText = false
-        tView.font = NSFont.systemFont(ofSize: 13)
-        tView.autoresizingMask = [.width]
-        tView.isVerticallyResizable = true
-        tView.textContainerInset = NSSize(width: 6, height: 6)
-        tScroll.documentView = tView
-        content.addSubview(tScroll)
-        self.translationView = tView
-
-        // dead end. Hidden until a translation hits a missing pack.
-        let guide = NSView(frame: CGRect(x: tScroll.frame.minX, y: tScroll.frame.maxY - 170, width: tScroll.frame.width, height: 170))
-        guide.autoresizingMask = [.width, .minYMargin]
-        guide.wantsLayer = true
-        guide.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.97).cgColor
-        let msg = NSTextField(wrappingLabelWithString: "")
-        msg.font = .systemFont(ofSize: 12)
-        msg.frame = CGRect(x: 14, y: 88, width: guide.frame.width - 28, height: 74)
-        msg.tag = 101
-        guide.addSubview(msg)
-        let downloadBtn = NSButton(title: L("Download Language Pack…"), target: self, action: #selector(downloadPackPressed))
-        downloadBtn.frame = CGRect(x: 14, y: 52, width: 250, height: 28)
-        downloadBtn.bezelStyle = .rounded
-        downloadBtn.tag = 102
-        guide.addSubview(downloadBtn)
-        let settingsBtn = NSButton(title: L("Open Translation Settings…"), target: self, action: #selector(openTranslationSettingsPressed))
-        settingsBtn.frame = CGRect(x: 14, y: 16, width: 250, height: 28)
-        settingsBtn.bezelStyle = .rounded
-        settingsBtn.tag = 103
-        guide.addSubview(settingsBtn)
-        guide.isHidden = true
-        content.addSubview(guide)
-        self.packGuideView = guide
-
-        let popup = NSPopUpButton(frame: CGRect(x: tScroll.frame.minX, y: frame.height - 38, width: 240, height: 26), pullsDown: false)
+        let languages = PinStyleToolbarView(frame: .zero)
+        place(languages)
+        let source = NSTextField(labelWithString: L("Auto detect"))
+        source.font = .systemFont(ofSize: 13, weight: .medium)
+        source.alignment = .center
+        source.widthAnchor.constraint(equalToConstant: 104).isActive = true
+        languages.addCustomView(source)
+        let arrow = NSImageView(image: NSImage(systemSymbolName: "arrow.right", accessibilityDescription: nil)!)
+        arrow.contentTintColor = .secondaryLabelColor
+        languages.addCustomView(arrow)
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
         for target in TranslationService.supportedTargets {
             popup.addItem(withTitle: L(target.label))
             popup.lastItem?.representedObject = target.id
         }
-        let fullStored = UserDefaults.standard.string(forKey: "translate.targetLanguage") ?? "en"
-        if let idx = TranslationService.supportedTargets.firstIndex(where: { $0.id == fullStored }) {
-            popup.selectItem(at: idx)
-        }
         popup.setAccessibilityLabel("ocr.targetLanguage")
+        popup.isBordered = false
+        popup.widthAnchor.constraint(equalToConstant: 168).isActive = true
         popup.target = self
         popup.action = #selector(languageChanged)
-        popup.autoresizingMask = [.minYMargin]
-        content.addSubview(popup)
+        languages.addCustomView(popup)
         self.languagePopup = popup
+        languages.addSeparator()
+        let translateButton = languages.addPrimaryButton(L("Translate")) { [weak self] in self?.translatePressed() }
+        translateButton.toolTip = L("Translate the text on the left into the selected language")
+        ToolbarHint.install(in: translateButton)
 
-        let translateButton = NSButton(title: L("Translate"), target: self, action: #selector(translatePressed))
-        translateButton.frame = CGRect(x: frame.width - 132, y: frame.height - 38, width: 120, height: 28)
-        translateButton.autoresizingMask = [.minXMargin, .minYMargin]
-        translateButton.bezelStyle = .rounded
-        content.addSubview(translateButton)
+        func action(_ name: String, _ icon: String, _ help: String, _ selector: Selector) -> NSButton {
+            let b = NSButton(title: L(name), target: self, action: selector)
+            b.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+            b.showToolbarLabel(L(name))
+            b.isBordered = false
+            b.bezelStyle = .accessoryBarAction
+            b.toolTip = L(help)
+            b.widthAnchor.constraint(greaterThanOrEqualToConstant: ceil(b.intrinsicContentSize.width) + 12).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            ToolbarHint.install(in: b)
+            return b
+        }
+        func column(_ title: String, _ symbol: String, _ copy: NSButton, _ pin: NSButton) -> (NSScrollView,NSTextView) {
+            let label = NSTextField(labelWithString: L(title))
+            label.font = .systemFont(ofSize: 14, weight: .semibold)
+            let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!)
+            icon.contentTintColor = .secondaryLabelColor
+            let heading = NSStackView(views: [icon, label])
+            heading.spacing = 7
+            place(heading)
 
-        let copyButton = NSButton(title: L("Copy"), target: self, action: #selector(copyPressed))
-        copyButton.frame = CGRect(x: 12, y: 12, width: 110, height: 28)
-        copyButton.autoresizingMask = [.maxYMargin]
-        copyButton.bezelStyle = .rounded
-        copyButton.keyEquivalent = "\r"
-        copyButton.setAccessibilityHelp(L("Copy recognized text"))
-        content.addSubview(copyButton)
+            let card = NSBox()
+            card.boxType = .custom
+            card.cornerRadius = 16
+            card.borderWidth = 0.75
+            card.borderColor = .separatorColor
+            card.fillColor = .textBackgroundColor.withAlphaComponent(0.84)
+            place(card)
+            let scroll = NSScrollView()
+            scroll.autohidesScrollers = true
+            scroll.hasVerticalScroller = true
+            scroll.drawsBackground = false
+            scroll.borderType = .noBorder
+            place(scroll)
+            let text = NSTextView(frame: CGRect(x: 0, y: 0, width: 360, height: 180))
+            text.drawsBackground = false
+            text.isRichText = false
+            text.font = .systemFont(ofSize: 16)
+            text.textContainerInset = NSSize(width: 12, height: 15)
+            text.autoresizingMask = [.width]
+            text.isVerticallyResizable = true
+            text.isHorizontallyResizable = false
+            text.textContainer?.widthTracksTextView = true
+            text.setAccessibilityLabel(L(title))
+            scroll.documentView = text
 
-        let pinButton = NSButton(title: L("Pin as Text"), target: self, action: #selector(pinPressed))
-        pinButton.frame = CGRect(x: 130, y: 12, width: 154, height: 28)
-        pinButton.autoresizingMask = [.maxYMargin]
-        pinButton.bezelStyle = .rounded
-        content.addSubview(pinButton)
+            let bar = PinStyleToolbarView(frame: .zero)
+            bar.addCustomView(copy)
+            bar.addSeparator()
+            bar.addCustomView(pin)
+            place(bar)
+            NSLayoutConstraint.activate([
+                card.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+                card.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+                card.topAnchor.constraint(equalTo: scroll.topAnchor, constant: -3),
+                card.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 3),
+                heading.leadingAnchor.constraint(equalTo: scroll.leadingAnchor, constant: 4),
+                heading.bottomAnchor.constraint(equalTo: scroll.topAnchor, constant: -10),
+                scroll.topAnchor.constraint(equalTo: languages.bottomAnchor, constant: 40),
+                scroll.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -14),
+                bar.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+                bar.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
+            ])
+            return (scroll,text)
+        }
+        let copy = action("Copy", "doc.on.doc", "Copy recognized text", #selector(copyPressed))
+        copy.keyEquivalent = "\r"
+        let pin = action("Pin as Text", "pin", "Pin the edited text on the desktop", #selector(pinPressed))
+        let (scroll,textView) = column("Recognized text", "text.viewfinder", copy, pin)
+        let copyResult = action("Copy Translation", "doc.on.doc", "Copy the translated text to the clipboard", #selector(copyTranslationPressed))
+        let pinImage = action("Pin Translated Image", "photo", "Translate the original image and pin it", #selector(pinTranslatedImagePressed))
+        let (tScroll,tView) = column("Translation", "character.bubble", copyResult, pinImage)
+        let empty = NSTextField(labelWithString: L("Your translation will appear here"))
+        empty.font = .systemFont(ofSize: 15)
+        empty.textColor = .secondaryLabelColor
+        place(empty)
+        self.placeholder = empty
+        self.translationView = tView
+        self.copyTranslationButton = copyResult
+        self.pinTranslatedButton = pinImage
+        NSLayoutConstraint.activate([
+            empty.centerXAnchor.constraint(equalTo: tScroll.centerXAnchor),
+            empty.centerYAnchor.constraint(equalTo: tScroll.centerYAnchor),
+            languages.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+            languages.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
+            scroll.widthAnchor.constraint(equalTo: tScroll.widthAnchor),
+            tScroll.leadingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: 14),
+            tScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18)
+        ])
 
-        let copyTranslationButton = NSButton(title: L("Copy Translation"), target: self, action: #selector(copyTranslationPressed))
-        copyTranslationButton.frame = CGRect(x: tScroll.frame.minX, y: 12, width: 168, height: 28)
-        copyTranslationButton.autoresizingMask = [.maxYMargin]
-        copyTranslationButton.bezelStyle = .rounded
-        content.addSubview(copyTranslationButton)
-        self.copyTranslationButton = copyTranslationButton
-
-        let pinTranslatedButton = NSButton(title: L("Pin Translated Image"), target: self, action: #selector(pinTranslatedImagePressed))
-        pinTranslatedButton.frame = CGRect(x: tScroll.frame.minX + 176, y: 12, width: 202, height: 28)
-        pinTranslatedButton.autoresizingMask = [.maxYMargin]
-        pinTranslatedButton.bezelStyle = .rounded
-        content.addSubview(pinTranslatedButton)
-        self.pinTranslatedButton = pinTranslatedButton
+        let guide = NSView()
+        place(guide)
+        let msg = NSTextField(wrappingLabelWithString: "")
+        msg.font = .systemFont(ofSize: 14)
+        msg.alignment = .center
+        msg.tag = 101
+        let downloadBtn = NSButton(title: L("Download Language Pack…"), target: self, action: #selector(downloadPackPressed))
+        downloadBtn.tag = 102
+        downloadBtn.bezelColor = .controlAccentColor
+        let settingsBtn = NSButton(title: L("Open Translation Settings…"), target: self, action: #selector(openTranslationSettingsPressed))
+        settingsBtn.tag = 103
+        for control in [msg,downloadBtn,settingsBtn] as [NSView] {
+            control.translatesAutoresizingMaskIntoConstraints = false
+            guide.addSubview(control)
+            control.centerXAnchor.constraint(equalTo: guide.centerXAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            guide.centerXAnchor.constraint(equalTo: tScroll.centerXAnchor),
+            guide.centerYAnchor.constraint(equalTo: tScroll.centerYAnchor),
+            guide.widthAnchor.constraint(equalToConstant: 342),
+            msg.widthAnchor.constraint(equalToConstant: 322),
+            msg.topAnchor.constraint(equalTo: guide.topAnchor, constant: 6),
+            downloadBtn.topAnchor.constraint(equalTo: msg.bottomAnchor, constant: 18),
+            settingsBtn.topAnchor.constraint(equalTo: downloadBtn.bottomAnchor, constant: 12),
+            settingsBtn.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -8)
+        ])
+        guide.isHidden = true
+        self.packGuideView = guide
 
         download.attach(to: content)
         download.finished = { [weak self] success in
@@ -295,10 +340,12 @@ final class OCRResultPanelController: NSObject {
         if let msg = packGuideView?.viewWithTag(101) as? NSTextField {
             msg.stringValue = String(format: L("The %@ language pack is not installed on this Mac. Translation runs fully on-device, so the pack is required — download it with the button below or in System Settings."), targetLabel)
         }
+        translationView?.isHidden = true
         packGuideView?.isHidden = false
     }
 
     private func hidePackGuide() {
+        translationView?.isHidden = false
         packGuideView?.isHidden = true
     }
 
@@ -326,6 +373,8 @@ final class OCRResultPanelController: NSObject {
         pendingPackImage = nil
         currentTranslation = ""
         translationError = nil
+        placeholder?.isHidden = false
+        translationView?.isEditable = false
         translationView?.string = ""
         copyTranslationButton?.isEnabled = false
         hidePackGuide()
@@ -349,6 +398,7 @@ final class OCRResultPanelController: NSObject {
         resetTranslation()
         currentText = textView?.string ?? currentText
         guard !currentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        placeholder?.isHidden = true
         let source = TranslationService.guessSourceLanguage(of: currentText)
         let targetId = (languagePopup?.selectedItem?.representedObject as? String) ?? TranslationService.defaultTarget(for: source).languageCode?.identifier ?? "en"
         let target = Locale.Language(identifier: targetId)
@@ -396,11 +446,12 @@ final class OCRResultPanelController: NSObject {
             guard !Task.isCancelled else { return }
             if let error = outcome.error {
                 translationError = error
-                translationView?.string = L("Offline translation failed.") + " " + error
+                translationView?.string = L("Offline translation failed.")
                 writeState(visible: true, action: "translateError")
             } else {
                 currentTranslation = outcome.translated
                 translationError = nil
+                translationView?.isEditable = true
                 translationView?.string = outcome.translated
                 copyTranslationButton?.isEnabled = !outcome.translated.isEmpty
                 writeState(visible: true, action: "translateDone")

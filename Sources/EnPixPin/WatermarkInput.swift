@@ -48,6 +48,8 @@ final class WatermarkInputView: NSView, NSTextViewDelegate, NSTextFieldDelegate 
     private let sizeLabel = NSTextField(labelWithString: L("Size"))
     private let spacingField = NSTextField()
     private let spacingLabel = NSTextField(labelWithString: L("Spacing"))
+    private let fonts = ["Helvetica Neue", "Arial", "Menlo", "System"]
+    private let times = ["ISO 24h", "Date", "Time"]
     private let fontPopup = NSPopUpButton()
     private let timePopup = NSPopUpButton()
     private let timeLabel = NSTextField(labelWithString: L("Time:"))
@@ -105,7 +107,7 @@ final class WatermarkInputView: NSView, NSTextViewDelegate, NSTextFieldDelegate 
         addSubview(spacingField)
 
         fontPopup.frame = CGRect(x: 20, y: 28, width: 142, height: 24)
-        fontPopup.addItems(withTitles: [L("Helvetica Neue"), L("Arial"), L("Menlo"), L("System")])
+        fontPopup.addItems(withTitles: fonts.map(L))
         fontPopup.setAccessibilityLabel("watermark.font")
         fontPopup.target = self
         fontPopup.action = #selector(controlChanged)
@@ -115,7 +117,7 @@ final class WatermarkInputView: NSView, NSTextViewDelegate, NSTextFieldDelegate 
         styleLabel(timeLabel)
         addSubview(timeLabel)
         timePopup.frame = CGRect(x: 210, y: 28, width: 92, height: 24)
-        timePopup.addItems(withTitles: [L("ISO 24h"), L("Date"), L("Time")])
+        timePopup.addItems(withTitles: times.map(L))
         timePopup.setAccessibilityLabel("watermark.time")
         timePopup.target = self
         timePopup.action = #selector(insertTimeToken)
@@ -147,8 +149,8 @@ final class WatermarkInputView: NSView, NSTextViewDelegate, NSTextFieldDelegate 
         values.opacity = min(1, max(0.10, opacitySlider.doubleValue / 100))
         values.fontSize = min(80, max(8, Double(sizeField.stringValue) ?? 18))
         values.spacing = min(100, max(0, Double(spacingField.stringValue) ?? 20))
-        values.fontName = fontPopup.titleOfSelectedItem ?? "Helvetica Neue"
-        values.timeFormat = timePopup.titleOfSelectedItem ?? "ISO 24h"
+        values.fontName = fonts[safe: fontPopup.indexOfSelectedItem] ?? "Helvetica Neue"
+        values.timeFormat = times[safe: timePopup.indexOfSelectedItem] ?? "ISO 24h"
         return values
     }
 
@@ -160,8 +162,8 @@ final class WatermarkInputView: NSView, NSTextViewDelegate, NSTextFieldDelegate 
         opacitySlider.doubleValue = values.opacity * 100
         sizeField.stringValue = String(Int(values.fontSize))
         spacingField.stringValue = String(Int(values.spacing))
-        fontPopup.selectItem(withTitle: values.fontName)
-        timePopup.selectItem(withTitle: values.timeFormat)
+        fontPopup.selectItem(withTitle: L(values.fontName))
+        timePopup.selectItem(withTitle: L(values.timeFormat))
         loading = false
     }
 
@@ -188,7 +190,7 @@ final class WatermarkInputView: NSView, NSTextViewDelegate, NSTextFieldDelegate 
 
     @objc private func insertTimeToken() {
         let token: String
-        switch timePopup.titleOfSelectedItem {
+        switch times[safe: timePopup.indexOfSelectedItem] {
         case "Date": token = "$yyyy-MM-dd$"
         case "Time": token = "$HH:mm:ss$"
         default: token = "$yyyy-MM-dd HH:mm:ss$"
