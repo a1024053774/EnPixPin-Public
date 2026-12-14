@@ -1,0 +1,5 @@
+.build/
+.build-app/
+build/
+rust/gifcore/target/
+.DS_Store

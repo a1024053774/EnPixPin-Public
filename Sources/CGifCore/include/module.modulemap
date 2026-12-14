@@ -1,0 +1,4 @@
+module CGifCore {
+    header "gifcore.h"
+    export *
+}
