@@ -23,7 +23,7 @@ extension NSButton {
 @MainActor
 final class ToolbarHint: NSView {
     private static weak var active: ToolbarHint?
-    private var pending: Task<Void, Never>?
+    private var pending: DispatchWorkItem?
     private var bubble: NSPanel?
     private static var monitor: Any?
     private static let attached = NSHashTable<ToolbarHint>.weakObjects()
@@ -124,11 +124,14 @@ final class ToolbarHint: NSView {
         guard Self.active !== self else { return }
         Self.active?.dismiss()
         Self.active = self
-        pending = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 210_000_000)
-            guard !Task.isCancelled, let self, Self.active === self else { return }
+        // Start the dwell deadline in the mouse event itself. A queued task may
+        // otherwise start its sleep only after a busy capture has finished processing.
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, Self.active === self else { return }
             self.show()
         }
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(210), execute: item)
     }
 
     override func mouseExited(with event: NSEvent) { dismiss() }

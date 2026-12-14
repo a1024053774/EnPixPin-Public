@@ -10,6 +10,7 @@ final class LongShotController {
     private var stitcher: LongShotStitcher
     private var scrollTimer: Timer?
     private var frameStream: ScreenFrameStream?
+    private var frameConsumer: Task<Void, Never>?
     private var autoScroll = false
     private var viewportLength = 0
     private var mismatchCount = 0
@@ -46,13 +47,19 @@ final class LongShotController {
                 self.postScroll()
             }
         }
+        // Bound the pending work even if a difficult match takes longer than the
+        // capture interval. Retain adjacent recent frames and yield to AppKit between matches.
+        let (frames, producer) = AsyncStream<CGImage>.makeStream(bufferingPolicy: .bufferingNewest(2))
+        frameConsumer = Task { @MainActor [weak self] in
+            for await image in frames {
+                guard !Task.isCancelled, let self else { break }
+                self.process(image)
+                await Task.yield()
+            }
+        }
         let stream = ScreenFrameStream(
             cocoaRect: rect,
-            onFrame: { [weak self] image, _ in
-                Task { @MainActor in
-                    self?.process(image)
-                }
-            },
+            onFrame: { image, _ in producer.yield(image) },
             onError: { [weak self] error in
                 Task { @MainActor in
                     self?.statusLabel?.stringValue = error.localizedDescription
@@ -68,6 +75,7 @@ final class LongShotController {
         Task { @MainActor [weak self, stream] in
             do {
                 try await stream.start()
+                if self?.frameStream !== stream { await stream.stop() }
             } catch {
                 self?.statusLabel?.stringValue = error.localizedDescription
             }
@@ -295,6 +303,8 @@ final class LongShotController {
         keyMonitor = nil
         scrollTimer?.invalidate()
         scrollTimer = nil
+        frameConsumer?.cancel()
+        frameConsumer = nil
         let stream = frameStream
         frameStream = nil
         Task {
